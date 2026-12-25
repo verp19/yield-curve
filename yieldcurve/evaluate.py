@@ -16,7 +16,9 @@ REFIT = 13              # parameters are estimated again on every 13th forecast 
 FIRST = "2018-01-01"
 DECAYS = np.arange(0.05, 2.0, 0.01)
 COLUMNS = [str(maturity) for maturity in MATURITIES]
-BENCHMARK = "random walk"
+MODELS = ["random walk", "AR(1) by maturity", "two-step, AR(1)", "two-step, VAR(1)", "state space",
+          "state space + key rate"]
+BENCHMARK = MODELS[0]
 
 
 def fit_error(curve, decay):
@@ -31,14 +33,10 @@ def choose_decay(curve):
 
 def lineup(decay):
     """Name of a model -> a function that fits it on a window of the curve and the key rate."""
-    return {
-        BENCHMARK: models.random_walk,
-        "AR(1) by maturity": models.ar1,
-        "two-step, AR(1)": partial(models.two_step, decay=decay, diagonal=True),
-        "two-step, VAR(1)": partial(models.two_step, decay=decay),
-        "state space": partial(models.StateSpace.fit, decay=decay),
-        "state space + key rate": partial(models.StateSpace.fit, decay=decay, use_key=True),
-    }
+    fits = [models.random_walk, models.ar1, partial(models.two_step, decay=decay, diagonal=True),
+            partial(models.two_step, decay=decay), partial(models.StateSpace.fit, decay=decay),
+            partial(models.StateSpace.fit, decay=decay, use_key=True)]
+    return dict(zip(MODELS, fits, strict=True))
 
 
 def backtest(frame, names=None):
@@ -97,6 +95,7 @@ def scores(errors):
         for column in [*COLUMNS, "curve"]:
             loss = group.pivot(index="date", columns="model", values=column)
             for model in loss.columns.drop(BENCHMARK):
+                # a forecast overlaps with those of the next horizon // STEP dates
                 dm, p = diebold_mariano((loss[model] - loss[BENCHMARK]).values, horizon // STEP)
                 rows.append({"horizon": horizon, "model": model, "maturity": column,
                              "rmse": np.sqrt(loss[model].mean()), "dm": dm, "p": p,

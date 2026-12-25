@@ -5,5 +5,3 @@ __pycache__/
 .ruff_cache/
 # downloaded by python -m yieldcurve.data
 data/
-# experiments that are not part of the project
-scratch/

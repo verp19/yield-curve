@@ -55,13 +55,11 @@ def test_factors_of_an_exact_nelson_siegel_curve():
 
 def test_var1_recovers_parameters():
     rng = np.random.default_rng(0)
-    c, A, g = np.array([0.1, -0.2]), np.array([[0.9, 0.05], [0.0, 0.8]]), np.array([0.03, -0.02])
-    key = 10 + np.cumsum(rng.standard_normal(20_000)) * 0.05
+    c, A = np.array([0.1, -0.2]), np.array([[0.9, 0.05], [0.0, 0.8]])
     x = np.zeros((20_000, 2))
     for t in range(len(x) - 1):
-        x[t + 1] = c + A @ x[t] + g * key[t] + 0.1 * rng.standard_normal(2)
-    found = models.var1(x, key)
-    for estimate, truth in zip(found, [c, A, g, 0.01 * np.eye(2)], strict=True):
+        x[t + 1] = c + A @ x[t] + 0.1 * rng.standard_normal(2)
+    for estimate, truth in zip(models.var1(x), [c, A, 0.01 * np.eye(2)], strict=True):
         assert estimate == pytest.approx(truth, abs=0.02)
     assert models.var1(x, diagonal=True)[1][0, 1] == 0
 
@@ -96,9 +94,11 @@ def test_maximum_likelihood_recovers_decay_persistence_and_noise():
     assert np.diag(found.A) == pytest.approx(np.diag(truth.A), abs=0.03)
     assert found.noise == pytest.approx(truth.noise, rel=0.03)
     assert found.Q == pytest.approx(truth.Q, abs=0.004)
-    assert found.g == pytest.approx(0)
     key = np.zeros(len(curve))
     assert found.filter(curve, key)[0] >= truth.filter(curve, key)[0]
+    other_start = models.StateSpace.fit(curve, key, decay=0.9)
+    assert other_start.filter(curve, key)[0] == pytest.approx(found.filter(curve, key)[0], abs=0.01)
+    assert other_start.path(curve, key, 63) == pytest.approx(found.path(curve, key, 63), abs=0.005)
 
 
 def test_key_rate_can_only_raise_the_likelihood():
@@ -108,8 +108,8 @@ def test_key_rate_can_only_raise_the_likelihood():
     without = models.StateSpace.fit(curve, key, decay=0.5)
     with_key = models.StateSpace.fit(curve, key, decay=0.5, use_key=True)
     assert with_key.filter(curve, key)[0] > without.filter(curve, key)[0] + 10
-    pull = with_key.g / (1 - np.diag(with_key.A))
-    assert pull[:2] == pytest.approx([1.0, -0.5], abs=0.25)
+    assert with_key.g == pytest.approx([0.1, -0.05, 0.0], abs=0.03)
+    assert without.g == pytest.approx(0)
 
 
 def test_paths_of_the_simple_models():
@@ -150,7 +150,7 @@ def test_a_forecast_does_not_change_when_the_future_changes(monkeypatch):
     monkeypatch.setattr(evaluate, "REFIT", 8)
     frame = synthetic()
     forecasts = evaluate.backtest(frame)
-    assert set(forecasts["model"]) == set(evaluate.lineup(0.5))
+    assert set(forecasts["model"]) == set(evaluate.MODELS)
 
     # after the second estimation of the parameters and before the third
     cut = forecasts["date"].unique()[12]
